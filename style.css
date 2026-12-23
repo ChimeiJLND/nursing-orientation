@@ -25,3 +25,15 @@ body{background:radial-gradient(ellipse at 0% 32%,#fff9e7 0,transparent 42%),#f4
 .stat{border-color:#deebe1;border-radius:18px}.stat:nth-child(2){background:#e9f8ee}.stat:nth-child(3){background:#fff8e6}.stat:nth-child(4){background:#f0f8f3}.records th{background:#eaf5eb}
 @media(max-width:920px){.card{padding:18px}.hero-progress{min-width:190px}}
 @media(max-width:700px){.mark{width:37px;height:37px;border-radius:12px}.top-link{padding:7px 10px}.hero{padding:25px 0 36px;border-radius:0 0 24px 24px}.hero .welcome-line{margin-bottom:10px}.hero-progress{display:grid;grid-template-columns:1fr auto;gap:5px 12px;align-items:center;padding:11px 14px}.hero-progress strong{font-size:24px;grid-column:2;grid-row:1}.hero-progress span:first-child{font-size:12px;grid-column:1;grid-row:1}.hero-progress .track{grid-column:1/-1;margin:0}.hero-progress span:last-child{display:none}.hero-layout{gap:16px}.step{padding:12px 7px;gap:7px}.step .dot{width:24px;height:24px}.card{padding:17px;border-radius:19px}.card h2{font-size:19px}.unit-suggestions{padding:11px 12px}.unit-chip{padding:7px 10px;font-size:12px}}
+
+/* V1.3 管理者重置與簡化報到 */
+.reset-button{font-size:12px;padding:6px 10px;min-height:30px;color:#a34742!important;border-color:#edc7c3!important;white-space:nowrap}
+.reset-button:hover:not(:disabled){background:#fff0ed!important}
+.reset-dialog{width:min(475px,calc(100vw - 30px));max-height:calc(100vh - 30px);overflow:auto;border:1px solid #dae9df;border-radius:20px;color:var(--ink);padding:24px;box-shadow:0 20px 65px #2346382b;background:#fff}
+.reset-dialog::backdrop{background:#183a33aa}
+.reset-dialog h2{margin:0;color:#28654f;font-size:22px}
+.reset-dialog p{margin:9px 0 15px;font-size:14px;font-weight:650;overflow-wrap:anywhere}
+.reset-warning{background:#fff6e2;border-color:#efdcb1;color:#805c24}
+.btn.danger{background:#b84b43;box-shadow:0 3px 0 #913d36;color:#fff}
+.btn.danger:hover:not(:disabled){background:#9b3c35}
+.records{min-width:910px}

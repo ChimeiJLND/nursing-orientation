@@ -7,16 +7,17 @@ const show=(el,message,type='error')=>{el.textContent=message;el.className='aler
 const hide=el=>{el.hidden=true;};
 function storeCred(c){credentials=c;if(!DEMO)try{localStorage.setItem(KEY,JSON.stringify(c));}catch(_){}}
 function readCred(){if(DEMO)return null;try{const c=JSON.parse(localStorage.getItem(KEY)||'null');return c&&/^[a-f0-9]{64}$/i.test(c.token)&&c.staff?c:null;}catch(_){return null;}}
-function forgetCred(){try{localStorage.removeItem(KEY);}catch(_){}}
+function forgetCred(){credentials=null;try{localStorage.removeItem(KEY);}catch(_){}}
+function isInvalid(err){return /報到憑證已失效|找不到可續看紀錄或續看碼錯誤/.test(String(err?.message||''));}
+function friendly(err){const t=String(err?.message||'系統暫時無法連線。');if(isInvalid(err))return '本裝置先前的報到紀錄已失效。請重新整理頁面後再報到；若有人事號重複提示，請聯絡管理者。';if(t.includes('此人事號已有紀錄'))return '此人事號已登記。請使用原本裝置繼續；若需重新報到，請聯絡管理者。';return t;}
 function auth(extra={}){return {...credentials,...extra};}
 function setStep(id,state){$(id).className='step '+state;$(id).querySelector('.dot').textContent=state==='done'?'✓':id.slice(-1);}
 function labelTag(id,label,good=false){$(id).textContent=label;$(id).className='tag'+(good?' good':'');}
 function recUI(){
  const has=!!profile,signed=!!profile?.signed,complete=profile?.completed.filter(Boolean).length||0;
  for(const id of ['staff','name','unit','date'])$(id).disabled=has;
- $('register').disabled=has||!initialized;$('register').hidden=has;$('restore-details').hidden=has;
+ $('register').disabled=has||!initialized;$('register').hidden=has;
  if(has){$('staff').value=profile.staff;$('name').value=profile.name;$('unit').value=profile.unit;$('date').value=profile.date;}
- $('restore').disabled=!initialized||has;
  $('unit-suggestions').hidden=has||!cfg?.units?.length;
  syncUnitChoices();
  labelTag('identity-tag',has?'已確認':'待填寫',has);labelTag('training-tag',complete+' / 2 完成',complete===2);labelTag('sign-tag',signed?'已簽到':complete===2?'可簽到':'未開放',signed);
@@ -24,7 +25,7 @@ function recUI(){
  const pct=(has?25:0)+complete*25+(signed?25:0);$('hero-percent').textContent=pct+'%';$('hero-bar').style.width=pct+'%';$('hero-hint').textContent=signed?'已完成報到':complete===2?'請進行線上簽到':has?'觀看必修影片':'尚未開始';
  $('side-identity').textContent=has?'已確認':'尚未填寫';$('side-sign').textContent=signed?'已簽到':'未完成';
  $('last-save').textContent=profile?.updated?'最後更新：'+profile.updated:'完成後台驗證後會自動更新。';
- $('resume-card').hidden=!has;if(has)$('resume-code').textContent=credentials.token;
+ $('resume-card').hidden=!has;$('clear-invalid').hidden=has||!readCred();
  $('confirm').disabled=complete!==2||signed;
  $('sign').disabled=complete!==2||signed||!$('confirm').checked;
  $('sign').textContent=complete!==2?'完成影片後開放簽到':'確認並送出線上簽到';
@@ -75,7 +76,7 @@ async function toggle(p){
  if(active===p&&p.playKey&&Date.now()-p.armedAt<20000){try{await p.video.play();msg(p,'正在播放，進度將自動儲存。');recUI();}catch(_){msg(p,'瀏覽器尚未允許播放，請再按播放。',true);}return;}
  op=true;recUI();try{const result=await api('start',auth({video:p.info.id}));profile=result;if(profile.completed[p.i]||profile.signed)return;p.playKey=result.play;p.armedAt=Date.now();resetTime(p);if(document.hidden){halt(p);return;}active=p;
   try{await p.video.play();msg(p,'正在播放，進度將自動儲存。');}catch(_){msg(p,'影片已準備好，請再按一次播放。');}
- }catch(e){halt(p);msg(p,e.message,true);}finally{op=false;recUI();}
+ }catch(e){halt(p);msg(p,friendly(e),true);}finally{op=false;recUI();}
 }
 async function checkpoint(p,ended=false,stop=false){
  if(op||active!==p||!p.playKey)return;
@@ -86,7 +87,7 @@ async function checkpoint(p,ended=false,stop=false){
   else if(ended){halt(p);msg(p,'結尾尚未通過驗證，請續看最後片段。',true);}
   else if(stop||active!==p||document.hidden){halt(p);msg(p,'已暫停，進度已儲存。');}
   else msg(p,'已儲存 '+escTime(r.progress[p.i])+'，請繼續觀看。');
- }catch(e){halt(p);msg(p,e.message,true);}finally{op=false;recUI();}
+ }catch(e){halt(p);msg(p,friendly(e),true);}finally{op=false;recUI();}
 }
 setInterval(()=>{
  if(!active||op||document.hidden)return;const p=active;
@@ -97,14 +98,13 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&active){co
 window.addEventListener('pagehide',()=>{if(active)active.video.pause();});
 function adopt(r,c){storeCred(c);profile=r;players.forEach(resetTime);recUI();}
 async function resume(c){const r=await api('resume',c);adopt(r,c);}
-$('identity-form').addEventListener('submit',async e=>{e.preventDefault();if(!initialized||profile)return;hide($('profile-alert'));let staff=$('staff').value.trim().toUpperCase(),old=readCred(),c=old&&old.staff===staff?old:{staff,token:makeToken()};storeCred(c);$('register').disabled=true;try{const r=await api('register',{...c,name:$('name').value.trim(),unit:$('unit').value.trim(),date:$('date').value});adopt(r,c);$('training').scrollIntoView({behavior:'smooth',block:'start'});}catch(err){show($('profile-alert'),err.message);$('restore-staff').value=staff;$('restore-token').value=c.token;}finally{recUI();}});
-$('restore-form').addEventListener('submit',async e=>{e.preventDefault();if(!initialized||profile)return;hide($('profile-alert'));$('restore').disabled=true;try{await resume({staff:$('restore-staff').value.trim().toUpperCase(),token:$('restore-token').value.trim()});}catch(err){show($('profile-alert'),err.message);}finally{recUI();}});
+$('identity-form').addEventListener('submit',async e=>{e.preventDefault();if(!initialized||profile)return;hide($('profile-alert'));let staff=$('staff').value.trim().toUpperCase(),old=readCred(),c=old&&old.staff===staff?old:{staff,token:makeToken()};storeCred(c);$('register').disabled=true;try{const r=await api('register',{...c,name:$('name').value.trim(),unit:$('unit').value.trim(),date:$('date').value});adopt(r,c);$('training').scrollIntoView({behavior:'smooth',block:'start'});}catch(err){if(isInvalid(err))forgetCred();show($('profile-alert'),friendly(err));}finally{recUI();}});
 $('confirm').addEventListener('change',recUI);
-$('sign').addEventListener('click',async()=>{if(!profile||profile.signed||!profile.completed.every(Boolean)||!$('confirm').checked)return;$('sign').disabled=true;hide($('sign-alert'));try{profile=await api('sign',auth({confirm:true}));recUI();$('attendance').scrollIntoView({behavior:'smooth',block:'center'});}catch(err){show($('sign-alert'),err.message);recUI();}});
-$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(credentials.token);$('copy').textContent='已複製';setTimeout(()=>$('copy').textContent='複製續看碼',1800);}catch(_){$('copy').textContent='請手動選取並複製';}});
-$('forget').addEventListener('click',()=>{if(confirm('請先確認已保存續看碼。清除本裝置記憶不會刪除後台紀錄，確定離開？')){forgetCred();location.reload();}});
+$('sign').addEventListener('click',async()=>{if(!profile||profile.signed||!profile.completed.every(Boolean)||!$('confirm').checked)return;$('sign').disabled=true;hide($('sign-alert'));try{profile=await api('sign',auth({confirm:true}));recUI();$('attendance').scrollIntoView({behavior:'smooth',block:'center'});}catch(err){show($('sign-alert'),friendly(err));recUI();}});
+function clearDevice(){if(confirm('清除後本裝置將不再記住此次報到，已儲存的後台紀錄仍會保留。未完成者如需重新報到，請聯絡管理者。確定清除？')){forgetCred();location.reload();}}
+$('forget').addEventListener('click',clearDevice);$('clear-invalid').addEventListener('click',clearDevice);
 (async function init(){
  $('date').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  $('demo-banner').hidden=!DEMO;
- try{cfg=await api('config');$('site-title').textContent=cfg.title;$('site-description').textContent=cfg.description;renderUnitChoices();makePlayers();initialized=true;hide($('connection'));recUI();const c=readCred();if(c){try{await resume(c);}catch(err){$('restore-staff').value=c.staff;$('restore-token').value=c.token;show($('profile-alert'),err.message);}}}catch(e){show($('connection'),e.message+'（請重新整理後再試）');}
+ try{cfg=await api('config');$('site-title').textContent=cfg.title;$('site-description').textContent=cfg.description;renderUnitChoices();makePlayers();const c=readCred();if(c){try{await resume(c);}catch(err){if(isInvalid(err)){forgetCred();$('staff').value=c.staff;}show($('profile-alert'),friendly(err));}}initialized=true;hide($('connection'));recUI();}catch(e){show($('connection'),e.message+'（請重新整理後再試）');}
 })();
