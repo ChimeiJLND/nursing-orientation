@@ -1,2 +1,3 @@
-// V1.3 正式 Google Apps Script 連線設定
-window.ORIENTATION_CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbzS8HzGc8i66J0Z2oZoCJvqUwYLupMO4wQESXJxrCTCIMM_ckF-TntDhm6_RuCZuA2QdA/exec' };
+window.ORIENTATION_CONFIG = {
+  API_URL: 'https://script.google.com/macros/s/AKfycby66fhDCQb2UGqdL7OiBwwzUEN6Vxw-ddcjlIuQrP1Ms36JU62Ah5HawAtYoUhThVji8Q/exec'
+};
