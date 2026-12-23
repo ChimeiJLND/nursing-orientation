@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const KEY='nursing-orientation-v1:'+location.pathname.replace(/index\.html$/,'');
-let cfg=null,profile=null,credentials=null,players=[],active=null,op=false,initialized=false;
+let cfg=null,profile=null,credentials=null,players=[],active=null,op=false,initialized=false,expandedUnits=false;
 const escTime=s=>{s=Math.max(0,Math.floor(Number(s)||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 const show=(el,message,type='error')=>{el.textContent=message;el.className='alert '+type;el.hidden=false;};
 const hide=el=>{el.hidden=true;};
@@ -15,8 +15,10 @@ function recUI(){
  const has=!!profile,signed=!!profile?.signed,complete=profile?.completed.filter(Boolean).length||0;
  for(const id of ['staff','name','unit','date'])$(id).disabled=has;
  $('register').disabled=has||!initialized;$('register').hidden=has;$('restore-details').hidden=has;
- if(has){$('staff').value=profile.staff;$('name').value=profile.name;if(![...$('unit').options].some(o=>o.value===profile.unit))$('unit').add(new Option(profile.unit,profile.unit));$('unit').value=profile.unit;$('date').value=profile.date;}
+ if(has){$('staff').value=profile.staff;$('name').value=profile.name;$('unit').value=profile.unit;$('date').value=profile.date;}
  $('restore').disabled=!initialized||has;
+ $('unit-suggestions').hidden=has||!cfg?.units?.length;
+ syncUnitChoices();
  labelTag('identity-tag',has?'已確認':'待填寫',has);labelTag('training-tag',complete+' / 2 完成',complete===2);labelTag('sign-tag',signed?'已簽到':complete===2?'可簽到':'未開放',signed);
  setStep('step-1',has?'done':'active');setStep('step-2',complete===2?'done':has?'active':'');setStep('step-3',signed?'done':complete===2?'active':'');
  const pct=(has?25:0)+complete*25+(signed?25:0);$('hero-percent').textContent=pct+'%';$('hero-bar').style.width=pct+'%';$('hero-hint').textContent=signed?'已完成報到':complete===2?'請進行線上簽到':has?'觀看必修影片':'尚未開始';
@@ -30,6 +32,22 @@ function recUI(){
  if(signed)$('signed-time').textContent='簽到時間：'+profile.signed;
  players.forEach(p=>{const done=!!profile?.completed[p.i],saved=profile?.progress[p.i]||0,percent=done?100:Math.min(99,Math.floor(saved/p.info.duration*100));p.badge.textContent=done?'已完成':saved?'觀看中':'未觀看';p.badge.className='tag'+(done?' good':saved?' warn':'');p.bar.style.width=percent+'%';p.time.textContent=escTime(saved)+' / '+escTime(p.info.duration)+' · '+percent+'%';$('side-v'+(p.i+1)).textContent=done?'已完成':percent+'%';p.button.disabled=!has||done||signed||op||!!(active&&active!==p);p.button.textContent=done?'✓ 已完成':active===p&&!p.video.paused?'Ⅱ 暫停':saved?'▶ 續看':'▶ 播放';p.poster.hidden=has&&p.loaded||done;if(!has)p.poster.hidden=false;});
 }
+function syncUnitChoices(){
+ const value=$('unit').value.trim();
+ $('unit-chips').querySelectorAll('button').forEach(button=>{const selected=button.dataset.unit===value;button.setAttribute('aria-pressed',String(selected));button.disabled=!!profile;});
+}
+function renderUnitChoices(){
+ const units=Array.isArray(cfg?.units)?cfg.units:[];
+ const root=$('unit-chips'),more=$('unit-more'),options=$('unit-options');root.replaceChildren();options.replaceChildren();
+ for(const unit of units){const opt=document.createElement('option');opt.value=unit;options.append(opt);}
+ for(const unit of (expandedUnits?units:units.slice(0,8))){
+  const btn=document.createElement('button');btn.type='button';btn.className='unit-chip';btn.dataset.unit=unit;btn.textContent=unit;
+  btn.addEventListener('click',()=>{if(profile)return;$('unit').value=unit;syncUnitChoices();});root.append(btn);
+ }
+ more.hidden=units.length<=8;more.textContent=expandedUnits?'收合':'展開全部';more.setAttribute('aria-expanded',String(expandedUnits));$('unit-suggestions').hidden=!!profile||!units.length;syncUnitChoices();
+}
+$('unit').addEventListener('input',syncUnitChoices);
+$('unit-more').addEventListener('click',()=>{expandedUnits=!expandedUnits;renderUnitChoices();});
 function makePlayers(){
  $('video-list').replaceChildren();
  const playIcon='<svg viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-width="2"><circle cx="26" cy="26" r="23"/><path d="m21 16 15 10-15 10z" fill="currentColor" stroke="none"/></svg>';
@@ -79,7 +97,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&active){co
 window.addEventListener('pagehide',()=>{if(active)active.video.pause();});
 function adopt(r,c){storeCred(c);profile=r;players.forEach(resetTime);recUI();}
 async function resume(c){const r=await api('resume',c);adopt(r,c);}
-$('identity-form').addEventListener('submit',async e=>{e.preventDefault();if(!initialized||profile)return;hide($('profile-alert'));let staff=$('staff').value.trim().toUpperCase(),old=readCred(),c=old&&old.staff===staff?old:{staff,token:makeToken()};storeCred(c);$('register').disabled=true;try{const r=await api('register',{...c,name:$('name').value.trim(),unit:$('unit').value,date:$('date').value});adopt(r,c);$('training').scrollIntoView({behavior:'smooth',block:'start'});}catch(err){show($('profile-alert'),err.message);$('restore-staff').value=staff;$('restore-token').value=c.token;}finally{recUI();}});
+$('identity-form').addEventListener('submit',async e=>{e.preventDefault();if(!initialized||profile)return;hide($('profile-alert'));let staff=$('staff').value.trim().toUpperCase(),old=readCred(),c=old&&old.staff===staff?old:{staff,token:makeToken()};storeCred(c);$('register').disabled=true;try{const r=await api('register',{...c,name:$('name').value.trim(),unit:$('unit').value.trim(),date:$('date').value});adopt(r,c);$('training').scrollIntoView({behavior:'smooth',block:'start'});}catch(err){show($('profile-alert'),err.message);$('restore-staff').value=staff;$('restore-token').value=c.token;}finally{recUI();}});
 $('restore-form').addEventListener('submit',async e=>{e.preventDefault();if(!initialized||profile)return;hide($('profile-alert'));$('restore').disabled=true;try{await resume({staff:$('restore-staff').value.trim().toUpperCase(),token:$('restore-token').value.trim()});}catch(err){show($('profile-alert'),err.message);}finally{recUI();}});
 $('confirm').addEventListener('change',recUI);
 $('sign').addEventListener('click',async()=>{if(!profile||profile.signed||!profile.completed.every(Boolean)||!$('confirm').checked)return;$('sign').disabled=true;hide($('sign-alert'));try{profile=await api('sign',auth({confirm:true}));recUI();$('attendance').scrollIntoView({behavior:'smooth',block:'center'});}catch(err){show($('sign-alert'),err.message);recUI();}});
@@ -88,5 +106,5 @@ $('forget').addEventListener('click',()=>{if(confirm('請先確認已保存續�
 (async function init(){
  $('date').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  $('demo-banner').hidden=!DEMO;
- try{cfg=await api('config');$('site-title').textContent=cfg.title;$('site-description').textContent=cfg.description;$('unit').replaceChildren(new Option('請選擇任職單位',''));cfg.units.forEach(u=>$('unit').add(new Option(u,u)));makePlayers();initialized=true;hide($('connection'));recUI();const c=readCred();if(c){try{await resume(c);}catch(err){$('restore-staff').value=c.staff;$('restore-token').value=c.token;show($('profile-alert'),err.message);}}}catch(e){show($('connection'),e.message+'（請重新整理後再試）');}
+ try{cfg=await api('config');$('site-title').textContent=cfg.title;$('site-description').textContent=cfg.description;renderUnitChoices();makePlayers();initialized=true;hide($('connection'));recUI();const c=readCred();if(c){try{await resume(c);}catch(err){$('restore-staff').value=c.staff;$('restore-token').value=c.token;show($('profile-alert'),err.message);}}}catch(e){show($('connection'),e.message+'（請重新整理後再試）');}
 })();
