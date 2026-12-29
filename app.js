@@ -31,7 +31,7 @@ function recUI(){
  $('sign').textContent=complete!==2?'完成影片後開放簽到':'確認並送出線上簽到';
  $('signed').hidden=!signed;$('sign-content').hidden=signed;
  if(signed)$('signed-time').textContent='簽到時間：'+profile.signed;
- players.forEach(p=>{const done=!!profile?.completed[p.i],saved=profile?.progress[p.i]||0,percent=done?100:Math.min(99,Math.floor(saved/p.info.duration*100));p.badge.textContent=done?'已完成':saved?'觀看中':'未觀看';p.badge.className='tag'+(done?' good':saved?' warn':'');p.bar.style.width=percent+'%';p.time.textContent=escTime(saved)+' / '+escTime(p.info.duration)+' · '+percent+'%';$('side-v'+(p.i+1)).textContent=done?'已完成':percent+'%';p.button.disabled=!has||done||signed||op||!!(active&&active!==p);p.button.textContent=done?'✓ 已完成':active===p&&!p.video.paused?'Ⅱ 暫停':saved?'▶ 續看':'▶ 播放';p.poster.hidden=has&&p.loaded||done;if(!has)p.poster.hidden=false;});
+ players.forEach(p=>{const done=!!profile?.completed[p.i],saved=profile?.progress[p.i]||0,percent=done?100:Math.min(99,Math.floor(saved/p.info.duration*100));p.badge.textContent=done?'已完成':saved?'觀看中':'未觀看';p.badge.className='tag'+(done?' good':saved?' warn':'');p.bar.style.width=percent+'%';p.time.textContent=escTime(saved)+' / '+escTime(p.info.duration)+' · '+percent+'%';$('side-v'+(p.i+1)).textContent=done?'已完成':percent+'%';p.button.disabled=!has||done||signed||op;p.button.textContent=done?'✓ 已完成':active===p&&!p.video.paused?'Ⅱ 暫停':saved?'▶ 續看':'▶ 播放';p.poster.hidden=has&&p.loaded||done;if(!has)p.poster.hidden=false;});
 }
 function syncUnitChoices(){
  const value=$('unit').value.trim();
@@ -70,8 +70,15 @@ function msg(p,t,error=false){p.message.textContent=t;p.message.className='video
 function resetTime(p){if(!p.loaded)return;const target=Math.min(profile?.progress[p.i]||0,p.video.duration||p.info.duration);if(Math.abs(p.video.currentTime-target)<.03)return;p.seeking=true;const clear=()=>{p.seeking=false;};p.video.addEventListener('seeked',clear,{once:true});p.video.currentTime=target;setTimeout(clear,1000);}
 function halt(p){p.video.pause();if(active===p)active=null;p.playKey='';resetTime(p);recUI();}
 async function toggle(p){
- if(op||!profile||profile.signed||profile.completed[p.i]||(active&&active!==p))return;
+ if(op||!profile||profile.signed||profile.completed[p.i])return;
  if(!p.loaded){msg(p,'影片尚未準備就緒，請確認網路、網址及影片長度。',true);return;}
+ // 可任選影片：切換時先暫停目前影片並保存進度，再向後台申請另一部影片的播放驗證。
+ if(active&&active!==p){
+  const previous=active;
+  previous.video.pause();
+  const saved=await checkpoint(previous,previous.video.ended,true);
+  if(!saved||op||active||document.hidden||!profile||profile.signed||profile.completed[p.i])return;
+ }
  if(active===p&&!p.video.paused){p.video.pause();await checkpoint(p,p.video.ended,true);return;}
  if(active===p&&p.playKey&&Date.now()-p.armedAt<20000){try{await p.video.play();msg(p,'正在播放，進度將自動儲存。');recUI();}catch(_){msg(p,'瀏覽器尚未允許播放，請再按播放。',true);}return;}
  op=true;recUI();try{const result=await api('start',auth({video:p.info.id}));profile=result;if(profile.completed[p.i]||profile.signed)return;p.playKey=result.play;p.armedAt=Date.now();resetTime(p);if(document.hidden){halt(p);return;}active=p;
@@ -79,15 +86,16 @@ async function toggle(p){
  }catch(e){halt(p);msg(p,friendly(e),true);}finally{op=false;recUI();}
 }
 async function checkpoint(p,ended=false,stop=false){
- if(op||active!==p||!p.playKey)return;
+ if(op||active!==p||!p.playKey)return false;
  const pos=p.video.currentTime,delta=pos-(profile.progress[p.i]||0);
- if(delta<.1&&!ended){if(stop){halt(p);msg(p,'已暫停，可繼續觀看。');}return;}
+ if(delta<.1&&!ended){if(stop){halt(p);msg(p,'已暫停，可繼續觀看。');}return true;}
  op=true;recUI();try{const r=await api('tick',auth({video:p.info.id,position:pos,ended,play:p.playKey}));profile=r;
   if(r.completed[p.i]){halt(p);msg(p,'✓ 已完成觀看並儲存紀錄。');}
-  else if(ended){halt(p);msg(p,'結尾尚未通過驗證，請續看最後片段。',true);}
+  else if(ended){halt(p);msg(p,'結尾尚未通過驗證，請續看最後片段。',true);return false;}
   else if(stop||active!==p||document.hidden){halt(p);msg(p,'已暫停，進度已儲存。');}
   else msg(p,'已儲存 '+escTime(r.progress[p.i])+'，請繼續觀看。');
- }catch(e){halt(p);msg(p,friendly(e),true);}finally{op=false;recUI();}
+  return true;
+ }catch(e){halt(p);msg(p,friendly(e),true);return false;}finally{op=false;recUI();}
 }
 setInterval(()=>{
  if(!active||op||document.hidden)return;const p=active;
