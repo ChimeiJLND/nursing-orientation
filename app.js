@@ -5,18 +5,18 @@ let cfg=null,profile=null,credentials=null,players=[],active=null,op=false,initi
 const escTime=s=>{s=Math.max(0,Math.floor(Number(s)||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 const show=(el,message,type='error')=>{el.textContent=message;el.className='alert '+type;el.hidden=false;};
 const hide=el=>{el.hidden=true;};
-function storeCred(c){credentials=c;if(!DEMO)try{localStorage.setItem(KEY,JSON.stringify(c));}catch(_){}}
-function readCred(){if(DEMO)return null;try{const c=JSON.parse(localStorage.getItem(KEY)||'null');return c&&/^[a-f0-9]{64}$/i.test(c.token)&&c.staff?c:null;}catch(_){return null;}}
-function forgetCred(){credentials=null;try{localStorage.removeItem(KEY);}catch(_){}}
-function isInvalid(err){return /報到憑證已失效|找不到可續看紀錄或續看碼錯誤/.test(String(err?.message||''));}
-function friendly(err){const t=String(err?.message||'系統暫時無法連線。');if(isInvalid(err))return '本裝置先前的報到紀錄已失效。請重新整理頁面後再報到；若有人事號重複提示，請聯絡管理者。';if(t.includes('此人事號已有紀錄'))return '此人事號已登記。請使用原本裝置繼續；若需重新報到，請聯絡管理者。';return t;}
+// 僅清理舊版記憶，不在 localStorage / sessionStorage 存放任何個人登入資料。
+function forgetLegacy(){try{localStorage.removeItem(KEY);}catch(_){}}
+function friendly(err){return String(err?.message||'系統暫時無法連線。');}
+function taipeiToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
 function auth(extra={}){return {...credentials,...extra};}
 function setStep(id,state){$(id).className='step '+state;$(id).querySelector('.dot').textContent=state==='done'?'✓':id.slice(-1);}
 function labelTag(id,label,good=false){$(id).textContent=label;$(id).className='tag'+(good?' good':'');}
 function recUI(){
  const has=!!profile,signed=!!profile?.signed,complete=profile?.completed.filter(Boolean).length||0;
- for(const id of ['staff','name','unit','date'])$(id).disabled=has;
- $('register').disabled=has||!initialized;$('register').hidden=has;
+ for(const id of ['staff','name','unit','date'])$(id).disabled=has||op;
+ $('register').disabled=has||op||!initialized;$('register').hidden=has;
+ $('switch-person').hidden=!has;$('switch-person').disabled=op;$('switch-signed').disabled=op;
  if(has){$('staff').value=profile.staff;$('name').value=profile.name;$('unit').value=profile.unit;$('date').value=profile.date;}
  $('unit-suggestions').hidden=has||!cfg?.units?.length;
  syncUnitChoices();
@@ -25,9 +25,8 @@ function recUI(){
  const pct=(has?25:0)+complete*25+(signed?25:0);$('hero-percent').textContent=pct+'%';$('hero-bar').style.width=pct+'%';$('hero-hint').textContent=signed?'已完成報到':complete===2?'請進行線上簽到':has?'觀看必修影片':'尚未開始';
  $('side-identity').textContent=has?'已確認':'尚未填寫';$('side-sign').textContent=signed?'已簽到':'未完成';
  $('last-save').textContent=profile?.updated?'最後更新：'+profile.updated:'完成後台驗證後會自動更新。';
- $('resume-card').hidden=!has;$('clear-invalid').hidden=has||!readCred();
- $('confirm').disabled=complete!==2||signed;
- $('sign').disabled=complete!==2||signed||!$('confirm').checked;
+  $('confirm').disabled=complete!==2||signed||op;
+ $('sign').disabled=complete!==2||signed||op||!$('confirm').checked;
  $('sign').textContent=complete!==2?'完成影片後開放簽到':'確認並送出線上簽到';
  $('signed').hidden=!signed;$('sign-content').hidden=signed;
  if(signed)$('signed-time').textContent='簽到時間：'+profile.signed;
@@ -35,7 +34,7 @@ function recUI(){
 }
 function syncUnitChoices(){
  const value=$('unit').value.trim();
- $('unit-chips').querySelectorAll('button').forEach(button=>{const selected=button.dataset.unit===value;button.setAttribute('aria-pressed',String(selected));button.disabled=!!profile;});
+ $('unit-chips').querySelectorAll('button').forEach(button=>{const selected=button.dataset.unit===value;button.setAttribute('aria-pressed',String(selected));button.disabled=!!profile||op;});
 }
 function renderUnitChoices(){
  const units=Array.isArray(cfg?.units)?cfg.units:[];
@@ -104,15 +103,55 @@ setInterval(()=>{
 },350);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&active){const p=active;halt(p);msg(p,'因頁面切換已暫停，請回到本頁續看。');}});
 window.addEventListener('pagehide',()=>{if(active)active.video.pause();});
-function adopt(r,c){storeCred(c);profile=r;players.forEach(resetTime);recUI();}
-async function resume(c){const r=await api('resume',c);adopt(r,c);}
-$('identity-form').addEventListener('submit',async e=>{e.preventDefault();if(!initialized||profile)return;hide($('profile-alert'));let staff=$('staff').value.trim().toUpperCase(),old=readCred(),c=old&&old.staff===staff?old:{staff,token:makeToken()};storeCred(c);$('register').disabled=true;try{const r=await api('register',{...c,name:$('name').value.trim(),unit:$('unit').value.trim(),date:$('date').value});adopt(r,c);$('training').scrollIntoView({behavior:'smooth',block:'start'});}catch(err){if(isInvalid(err))forgetCred();show($('profile-alert'),friendly(err));}finally{recUI();}});
+function adopt(result){
+ if(!result||!result.profile||!result.token)throw Error('後台尚未更新，請聯絡管理者。');
+ profile=result.profile;credentials={staff:profile.staff,token:result.token};
+ players.forEach(resetTime);recUI();
+}
+$('identity-form').addEventListener('submit',async e=>{
+ e.preventDefault();if(!initialized||profile||op)return;hide($('profile-alert'));
+ const staff=$('staff').value.trim().toUpperCase(),name=$('name').value.trim(),unit=$('unit').value.trim(),date=$('date').value;
+ if(!staff||!name){show($('profile-alert'),'請輸入人事號及姓名。');return;}
+ op=true;recUI();
+ try{
+  const result=await api('enter',{staff,name,unit,date});
+  adopt(result);
+  $(profile.signed?'attendance':'training').scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(err){show($('profile-alert'),friendly(err));}
+ finally{op=false;recUI();}
+});
 $('confirm').addEventListener('change',recUI);
-$('sign').addEventListener('click',async()=>{if(!profile||profile.signed||!profile.completed.every(Boolean)||!$('confirm').checked)return;$('sign').disabled=true;hide($('sign-alert'));try{profile=await api('sign',auth({confirm:true}));recUI();$('attendance').scrollIntoView({behavior:'smooth',block:'center'});}catch(err){show($('sign-alert'),friendly(err));recUI();}});
-function clearDevice(){if(confirm('清除後本裝置將不再記住此次報到，已儲存的後台紀錄仍會保留。未完成者如需重新報到，請聯絡管理者。確定清除？')){forgetCred();location.reload();}}
-$('forget').addEventListener('click',clearDevice);$('clear-invalid').addEventListener('click',clearDevice);
+$('sign').addEventListener('click',async()=>{
+ if(op||!profile||profile.signed||!profile.completed.every(Boolean)||!$('confirm').checked)return;
+ op=true;recUI();hide($('sign-alert'));
+ try{profile=await api('sign',auth({confirm:true}));$('attendance').scrollIntoView({behavior:'smooth',block:'center'});}
+ catch(err){show($('sign-alert'),friendly(err));}
+ finally{op=false;recUI();}
+});
+function resetPerson(){
+ players.forEach(p=>{p.video.pause();p.playKey='';p.armedAt=0;});
+ active=null;profile=null;credentials=null;forgetLegacy();
+ $('identity-form').reset();$('staff').value='';$('name').value='';$('unit').value='';$('date').value=taipeiToday();$('confirm').checked=false;
+ $('signed-time').textContent='';hide($('profile-alert'));hide($('sign-alert'));
+ players.forEach(p=>{resetTime(p);msg(p,'必修影片 · '+escTime(p.info.duration));});
+ expandedUnits=false;renderUnitChoices();recUI();
+}
+async function switchPerson(){
+ if(op||!profile)return;
+ // 盡力保存正在觀看的片段，再撤銷本次短期工作階段。
+ if(active){const previous=active;previous.video.pause();await checkpoint(previous,previous.video.ended,true);}
+ const old=credentials;
+ // 立即清空畫面；撤銷請求即使延遲，也只能撤銷舊憑證，不能影響新登入者。
+ if(old)api('leave',old).catch(()=>{});
+ resetPerson();op=false;recUI();$('identity').scrollIntoView({behavior:'smooth',block:'start'});
+}
+$('switch-person').addEventListener('click',switchPerson);
+$('switch-signed').addEventListener('click',switchPerson);
+// 瀏覽器返回/快取恢復也不保留前一人的表單與資料。
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 (async function init(){
- $('date').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ forgetLegacy();$('identity-form').reset();$('staff').value='';$('name').value='';$('unit').value='';$('date').value=taipeiToday();
  $('demo-banner').hidden=!DEMO;
- try{cfg=await api('config');$('site-title').textContent=cfg.title;$('site-description').textContent=cfg.description;renderUnitChoices();makePlayers();const c=readCred();if(c){try{await resume(c);}catch(err){if(isInvalid(err)){forgetCred();$('staff').value=c.staff;}show($('profile-alert'),friendly(err));}}initialized=true;hide($('connection'));recUI();}catch(e){show($('connection'),e.message+'（請重新整理後再試）');}
+ try{cfg=await api('config');$('site-title').textContent=cfg.title;$('site-description').textContent=cfg.description;renderUnitChoices();makePlayers();initialized=true;hide($('connection'));recUI();}
+ catch(e){show($('connection'),friendly(e)+'（請重新整理後再試）');}
 })();
