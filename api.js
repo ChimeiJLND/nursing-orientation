@@ -7,7 +7,7 @@ const demoRecords=new Map();
 let demoProfile=null,demoToken='',demoPlay='',demoPrev=0,demoSlot=0;
 function demoApi(action,a){
  if(action==='config')return demoCfg;
- if(action==='adminLogin'){if(a.password!=='demo12345678')throw Error('示範密碼：demo12345678');return {token:'demo-admin'};}
+ if(action==='adminLogin'){if(String(a.account||'').toLowerCase()!=='admin'||a.password!=='demo12345678')throw Error('示範帳號：admin，密碼：demo12345678');return {token:'demo-admin'};}
  if(action==='adminList'){if(a.token!=='demo-admin')throw Error('請重新登入');return {config:demoCfg,records:[{staff:'DEMO001',name:'示範新人甲',unit:'一般病房',date:'2026-12-22',progress:[12,12],completed:['已完成','已完成'],signed:'2026-12-22 09:30:00',updated:'2026-12-22 09:30:00',created:'2026-12-22 09:20:00',versions:['demo1','demo2']},{staff:'DEMO002',name:'示範新人乙',unit:'急診',date:'2026-12-22',progress:[12,6],completed:['已完成',''],signed:'',updated:'2026-12-22 10:30:00',created:'2026-12-22 10:20:00',versions:['demo1','demo2']}]};}
  if(action==='adminLogout')return true;
  if(action==='enter'){

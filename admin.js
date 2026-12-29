@@ -13,7 +13,7 @@ function display(){
 }
 async function load(){const result=await api('adminList',{token});config=result.config;records=result.records.sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));const prev=$('unit-filter').value;const units=[...new Set([...(config?.units||[]),...records.map(r=>r.unit)])].sort();$('unit-filter').replaceChildren(new Option('全部單位',''));units.forEach(u=>$('unit-filter').add(new Option(u,u)));if(units.includes(prev))$('unit-filter').value=prev;$('updated').textContent='資料更新：'+nowText();display();}
 function clearSession(){resetTarget=null;if($('reset-dialog').open)$('reset-dialog').close();token='';records=[];filtered=[];config=null;$('records').replaceChildren();$('dashboard').hidden=true;$('login-panel').hidden=false;$('password').value='';}
-$('login').addEventListener('submit',async e=>{e.preventDefault();$('login-button').disabled=true;$('login-error').hidden=true;try{const result=await api('adminLogin',{password:$('password').value});token=result.token;$('password').value='';await load();$('login-panel').hidden=true;$('dashboard').hidden=false;}catch(err){clearSession();alertBox('login-error',err.message);}finally{$('login-button').disabled=false;}});
+$('login').addEventListener('submit',async e=>{e.preventDefault();$('login-button').disabled=true;$('login-error').hidden=true;try{const result=await api('adminLogin',{account:$('account').value.trim(),password:$('password').value});token=result.token;$('password').value='';await load();$('login-panel').hidden=true;$('dashboard').hidden=false;}catch(err){clearSession();alertBox('login-error',err.message);}finally{$('login-button').disabled=false;}});
 function openReset(record){
  if(!token||!record.resetKey||resetting)return;
  resetTarget=record;$('reset-person').textContent=record.staff+' ／ '+record.name+' ／ '+record.unit;
@@ -35,7 +35,7 @@ $('reset-form').addEventListener('submit',async e=>{
  }catch(err){alertBox('reset-error',err.message+' 如連線逾時，請關閉視窗並重新整理確認。');}
  finally{resetting=false;$('reset-submit').disabled=false;$('reset-cancel').disabled=false;display();}
 });
-$('logout').addEventListener('click',async()=>{const t=token;clearSession();try{await api('adminLogout',{token:t});}catch(_){}});
+$('logout').addEventListener('click',async()=>{const t=token;clearSession();$('account').value='';try{await api('adminLogout',{token:t});}catch(_){}});
 $('refresh').addEventListener('click',async()=>{$('refresh').disabled=true;$('admin-alert').hidden=true;try{await load();}catch(e){if(e.message.includes('登入已過期')){clearSession();alertBox('login-error',e.message);}else alertBox('admin-alert',e.message);}finally{$('refresh').disabled=false;}});
 ['search','month','unit-filter','status-filter'].forEach(id=>$(id).addEventListener('input',display));
 $('clear').addEventListener('click',()=>{['search','month','unit-filter','status-filter'].forEach(id=>$(id).value='');display();});
